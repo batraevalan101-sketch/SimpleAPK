@@ -1,0 +1,50 @@
+name: Build ApkForge
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find project
+        id: p
+        run: |
+          if [ -f settings.gradle.kts ]; then
+            echo "dir=." >> "$GITHUB_OUTPUT"
+          else
+            ZIP=$(ls ./*.zip 2>/dev/null | head -n1)
+            [ -n "$ZIP" ] || { echo "::error::Загрузите ZIP проекта в корень репозитория"; exit 1; }
+            unzip -q "$ZIP" -d proj
+            S=$(find proj -maxdepth 3 -name settings.gradle.kts | head -n1)
+            [ -n "$S" ] || { echo "::error::В архиве нет settings.gradle.kts"; exit 1; }
+            echo "dir=$(dirname "$S")" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Accept SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Build debug APK
+        working-directory: ${{ steps.p.outputs.dir }}
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ApkForge-debug
+          path: ${{ steps.p.outputs.dir }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
